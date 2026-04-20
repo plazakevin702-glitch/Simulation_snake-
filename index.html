@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Clean Snake</title>
+    <style>
+        :root { --bg: #121212; --accent: #4CAF50; --btn-bg: rgba(255, 255, 255, 0.1); }
+        body { background: var(--bg); color: white; font-family: 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; touch-action: none; }
+        
+        #ui { margin-bottom: 15px; text-align: center; }
+        #scoreBoard { font-size: 1.2rem; font-weight: bold; letter-spacing: 1px; }
+        .msg { font-size: 0.8rem; color: #888; margin-top: 4px; text-transform: uppercase; }
+
+        canvas { background: #000; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 85vw; height: 85vw; max-width: 380px; max-height: 380px; }
+
+        /* Modern D-Pad */
+        #controls { 
+            display: grid; 
+            grid-template-columns: repeat(3, 70px); 
+            grid-template-rows: repeat(2, 70px); 
+            gap: 12px; 
+            margin-top: 30px; 
+            user-select: none;
+        }
+        .btn { 
+            background: var(--btn-bg); 
+            border-radius: 16px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            transition: all 0.1s ease;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .btn:active { 
+            background: var(--accent); 
+            transform: scale(0.92); 
+            box-shadow: 0 0 15px var(--accent);
+        }
+        /* Chevron Icons */
+        .btn::after {
+            content: '';
+            width: 12px; height: 12px;
+            border-top: 3px solid #fff;
+            border-right: 3px solid #fff;
+            display: inline-block;
+        }
+        .up { grid-area: 1 / 2; }
+        .up::after { transform: rotate(-45deg) translate(2px, 2px); }
+        .left { grid-area: 2 / 1; }
+        .left::after { transform: rotate(-135deg) translate(-2px, -2px); }
+        .down { grid-area: 2 / 2; }
+        .down::after { transform: rotate(135deg) translate(2px, 2px); }
+        .right { grid-area: 2 / 3; }
+        .right::after { transform: rotate(45deg) translate(-2px, -2px); }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div id="scoreBoard">00 / 00</div>
+        <div id="status" class="msg">Tap arrows to play</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="controls">
+        <div class="btn up" id="btn-ArrowUp"></div>
+        <div class="btn left" id="btn-ArrowLeft"></div>
+        <div class="btn down" id="btn-ArrowDown"></div>
+        <div class="btn right" id="btn-ArrowRight"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreBoard = document.getElementById('scoreBoard');
+        const statusMsg = document.getElementById('status');
+
+        let COLS = 20, ROWS = 20, FPS = 10, CELL;
+        let snake, dir, inputQueue = [], food, score, best = 0, phase = 'idle', loopTimer;
+
+        function init() {
+            snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+            dir = { x: 1, y: 0 };
+            inputQueue = [];
+            score = 0;
+            placeFood();
+        }
+
+        function placeFood() {
+            do {
+                food = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) };
+            } while (snake.some(s => s.x === food.x && s.y === food.y));
+        }
+
+        function start() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (loopTimer) clearInterval(loopTimer);
+            init();
+            phase = 'running';
+            statusMsg.innerText = "Good Luck";
+            loopTimer = setInterval(tick, 1000 / FPS);
+        }
+
+        function tick() {
+            if (inputQueue.length > 0) dir = inputQueue.shift();
+
+            const head = { x: (snake[0].x + dir.x + COLS) % COLS, y: (snake[0].y + dir.y + ROWS) % ROWS };
+
+            if (snake.some(s => s.x === head.x && s.y === head.y)) {
+                phase = 'dead';
+                best = Math.max(best, score);
+                clearInterval(loopTimer);
+                playSound('die');
+                statusMsg.innerText = "Hit! Tap to restart";
+                draw();
+                return;
+            }
+
+            snake.unshift(head);
+            if (head.x === food.x && head.y === food.y) {
+                score++;
+                playSound('eat');
+                placeFood();
+            } else {
+                snake.pop();
+            }
+            draw();
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            snake.forEach((part, i) => {
+                ctx.fillStyle = i === 0 ? '#4CAF50' : '#2E7D32';
+                ctx.beginPath();
+                ctx.roundRect(part.x * CELL, part.y * CELL, CELL - 1, CELL - 1, 4);
+                ctx.fill();
+            });
+
+            ctx.fillStyle = '#FF5252';
+            ctx.beginPath();
+            ctx.roundRect(food.x * CELL + 2, food.y * CELL + 2, CELL - 5, CELL - 5, 50);
+            ctx.fill();
+
+            scoreBoard.innerText = `${score.toString().padStart(2, '0')} / ${best.toString().padStart(2, '0')}`;
+        }
+
+        function handleInput(key) {
+            if (phase !== 'running') { start(); return; }
+            const lastDir = inputQueue.length > 0 ? inputQueue[inputQueue.length - 1] : dir;
+            let req;
+            if (key === 'ArrowUp' && lastDir.y === 0) req = { x: 0, y: -1 };
+            if (key === 'ArrowDown' && lastDir.y === 0) req = { x: 0, y: 1 };
+            if (key === 'ArrowLeft' && lastDir.x === 0) req = { x: -1, y: 0 };
+            if (key === 'ArrowRight' && lastDir.x === 0) req = { x: 1, y: 0 };
+            if (req && inputQueue.length < 2) inputQueue.push(req);
+        }
+
+        // Event Binding
+        document.querySelectorAll('.btn').forEach(btn => {
+            btn.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                handleInput(btn.id.replace('btn-', ''));
+            });
+        });
+
+        window.addEventListener('keydown', e => {
+            if (e.key.includes('Arrow')) {
+                e.preventDefault();
+                handleInput(e.key);
+            }
+        });
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            if (type === 'eat') {
+                osc.frequency.setValueAtTime(500, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.05);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.05);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+            } else {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        function resize() {
+            const size = Math.min(window.innerWidth * 0.85, 380);
+            CELL = Math.floor(size / COLS);
+            canvas.width = CELL * COLS;
+            canvas.height = CELL * ROWS;
+            draw();
+        }
+
+        window.addEventListener('resize', resize);
+        init(); resize();
+    </script>
+</body>
+</html>
